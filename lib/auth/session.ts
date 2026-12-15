@@ -8,6 +8,9 @@ import { client, db } from "@/lib/mongodb";
 
 import { ObjectId } from "mongodb";
 
+import type { UserRole } from "@/types/user";
+import { BRANCH_IDS } from "@/types/report";
+
 const SESSION_DURATION_DAYS = 7;
 
 export const SESSION_COOKIE_NAME = "mena_session";
@@ -64,11 +67,35 @@ export async function getSessionUser(token: string) {
 
     if (!user) return null;
 
+    const validRoles: UserRole[] = [
+        "SHOPKEEPER",
+        "ACCOUNTANT",
+        "OWNER",
+    ];
+
+    if (!validRoles.includes(user.role)) {
+        return null;
+    }
+
+    if (
+        user.role === "SHOPKEEPER" &&
+        !BRANCH_IDS.includes(user.branchId)
+    ) {
+        return null;
+    }
+
+    if (
+        user.role !== "SHOPKEEPER" &&
+        user.branchId != null
+    ) {
+        return null;
+    }
+
     return {
         id: user._id.toString(),
-        name: user.name,
-        email: user.email,
-        role: user.role,
+        name: String(user.name),
+        email: String(user.email),
+        role: user.role as UserRole,
         branchId: user.branchId ?? null,
     };
 }
