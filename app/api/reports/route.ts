@@ -8,8 +8,7 @@ import { getBusinessDate } from "@/lib/utils/business-date";
 import { reportSubmissionSchema } from "@/lib/validations/report";
 
 export async function POST(request: Request) {
-    const identity = getApiIdentity(request);
-
+    const identity = await getApiIdentity();
     if (!identity) {
         return NextResponse.json(
             { success: false, message: "Unauthorized." },

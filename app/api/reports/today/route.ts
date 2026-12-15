@@ -7,7 +7,7 @@ import { getBusinessDate } from "@/lib/utils/business-date";
 import { BRANCH_IDS } from "@/types/report";
 
 export async function GET(request: Request) {
-    const identity = getApiIdentity(request);
+    const identity = await getApiIdentity();
 
     if (!identity) {
         return NextResponse.json(

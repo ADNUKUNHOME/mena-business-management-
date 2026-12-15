@@ -17,5 +17,20 @@ export async function initializeDatabaseIndexes() {
             { businessDate: 1, status: 1 },
             { name: "daily_report_status" },
         ),
+
+        db.collection("users").createIndex(
+            { email: 1 },
+            { unique: true, name: "unique_user_email" },
+        ),
+
+        db.collection("sessions").createIndex(
+            { tokenHash: 1 },
+            { unique: true, name: "unique_session_token" },
+        ),
+
+        db.collection("sessions").createIndex(
+            { expiresAt: 1 },
+            { expireAfterSeconds: 0, name: "session_expiration" },
+        ),
     ]);
 }

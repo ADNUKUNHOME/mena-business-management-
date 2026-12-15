@@ -13,7 +13,7 @@ export async function PATCH(
     request: Request,
     { params }: RouteContext,
 ) {
-    const identity = getApiIdentity(request);
+    const identity = await getApiIdentity();
 
     if (!identity) {
         return NextResponse.json(
@@ -53,7 +53,7 @@ export async function PATCH(
                 $set: {
                     status: "APPROVED",
                     approvedAt: now,
-                    approvedBy: identity.userId,
+                    approvedBy: identity.id,
                     updatedAt: now,
                     correctionReason: null,
                 },

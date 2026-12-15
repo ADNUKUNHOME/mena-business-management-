@@ -13,8 +13,7 @@ function sumAmounts(
 }
 
 export async function POST(request: Request) {
-    const identity = getApiIdentity(request);
-
+    const identity = await getApiIdentity();
     if (!identity) {
         return NextResponse.json(
             { success: false, message: "Unauthorized." },
@@ -116,7 +115,7 @@ export async function POST(request: Request) {
             totals,
             status: "FINALIZED" as const,
             createdAt: now,
-            createdBy: identity.userId,
+            createdBy: identity.id,
         };
 
         const result = await consolidatedReports.insertOne(consolidation);

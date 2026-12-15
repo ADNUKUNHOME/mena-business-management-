@@ -13,7 +13,7 @@ export async function PATCH(
     request: Request,
     { params }: RouteContext,
 ) {
-    const identity = getApiIdentity(request);
+    const identity = await getApiIdentity();
 
     if (!identity) {
         return NextResponse.json(
