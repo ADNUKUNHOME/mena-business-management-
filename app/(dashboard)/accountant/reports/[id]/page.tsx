@@ -1,115 +1,112 @@
+
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
 import { ObjectId } from "mongodb";
+import {
+    ArrowLeft,
+    CalendarDays,
+    FileText,
+    Wallet,
+} from "lucide-react";
 
-import { client, db } from "@/lib/mongodb";
+import { db } from "@/lib/mongodb";
 import { requireRole } from "@/lib/auth/guards";
-import ReviewActions from "./review-actions";
+import { ReportReviewActions } from "@/components/accountant/report-review-actions";
 
-interface PageProps {
-    params: Promise<{ id: string }>;
+interface ReportEntry {
+    [key: string]: unknown;
 }
 
-function formatAED(value: number | undefined) {
+function formatAmount(value: number) {
     return new Intl.NumberFormat("en-AE", {
         style: "currency",
         currency: "AED",
+        minimumFractionDigits: 2,
         maximumFractionDigits: 2,
-    }).format(value ?? 0);
+    }).format(value);
 }
 
-function DetailCard({
-    title,
-    children,
-}: {
-    title: string;
-    children: React.ReactNode;
-}) {
-    return (
-        <section className="rounded-xl border border-slate-200 bg-white p-5">
-            <h2 className="mb-4 font-semibold text-slate-900">{title}</h2>
-            {children}
-        </section>
-    );
+function formatLabel(value: string) {
+    return value
+        .replace(/([A-Z])/g, " $1")
+        .replace(/^./, (character) => character.toUpperCase());
 }
 
-function AmountRow({
-    label,
-    value,
-}: {
-    label: string;
-    value: number;
-}) {
-    return (
-        <div className="flex items-center justify-between gap-4 border-b border-slate-100 py-3 last:border-0">
-            <span className="text-sm text-slate-600">{label}</span>
-            <span className="text-sm font-medium text-slate-900">
-                {formatAED(value)}
-            </span>
-        </div>
-    );
-}
-
-function EntryList({
+function DetailSection({
     title,
     entries,
     fields,
 }: {
     title: string;
-    entries: Record<string, unknown>[];
-    fields: { key: string; label: string; amount?: boolean }[];
+    entries: ReportEntry[];
+    fields: string[];
 }) {
     return (
-        <DetailCard title={`${title} (${entries.length})`}>
+        <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+            <div className="border-b border-slate-100 px-5 py-4">
+                <h2 className="font-semibold text-slate-900">{title}</h2>
+                <p className="mt-1 text-xs text-slate-500">
+                    {entries.length} {entries.length === 1 ? "entry" : "entries"}
+                </p>
+            </div>
+
             {entries.length === 0 ? (
-                <p className="text-sm text-slate-400">No entries.</p>
+                <p className="px-5 py-6 text-sm text-slate-400">
+                    No entries recorded.
+                </p>
             ) : (
-                <div className="overflow-x-auto">
-                    <table className="w-full min-w-[500px] text-left text-sm">
-                        <thead>
-                            <tr className="border-b border-slate-100 text-xs text-slate-500">
-                                {fields.map((field) => (
-                                    <th
-                                        key={field.key}
-                                        className="pb-3 pr-4 font-medium"
-                                    >
-                                        {field.label}
-                                    </th>
-                                ))}
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {entries.map((entry, index) => (
-                                <tr
-                                    key={index}
-                                    className="border-b border-slate-100 last:border-0"
-                                >
-                                    {fields.map((field) => (
-                                        <td
-                                            key={field.key}
-                                            className="py-3 pr-4 text-slate-700"
-                                        >
-                                            {field.amount
-                                                ? formatAED(
-                                                    Number(entry[field.key] ?? 0),
-                                                )
-                                                : String(entry[field.key] ?? "—")}
-                                        </td>
-                                    ))}
-                                </tr>
-                            ))}
-                        </tbody>
-                    </table>
+                <div className="divide-y divide-slate-100">
+                    {entries.map((entry, index) => (
+                        <div
+                            key={index}
+                            className="grid grid-cols-1 gap-3 px-5 py-4 sm:grid-cols-2"
+                        >
+                            {fields.map((field) => {
+                                const value = entry[field];
+
+                                if (
+                                    value === undefined ||
+                                    value === null ||
+                                    value === ""
+                                ) {
+                                    return null;
+                                }
+
+                                const displayValue =
+                                    field === "amount" || field === "value"
+                                        ? formatAmount(Number(value))
+                                        : String(value);
+
+                                return (
+                                    <div key={field}>
+                                        <p className="text-xs text-slate-400">
+                                            {formatLabel(field)}
+                                        </p>
+                                        <p className="mt-1 break-words text-sm font-medium text-slate-800">
+                                            {displayValue}
+                                        </p>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    ))}
                 </div>
             )}
-        </DetailCard>
+        </section>
     );
 }
 
+const STATUS_STYLES: Record<string, string> = {
+    SUBMITTED: "bg-blue-50 text-blue-700",
+    RETURNED: "bg-rose-50 text-rose-700",
+    APPROVED: "bg-emerald-50 text-emerald-700",
+};
+
 export default async function AccountantReportDetailPage({
     params,
-}: PageProps) {
+}: {
+    params: Promise<{ id: string }>;
+}) {
     await requireRole(["ACCOUNTANT"]);
 
     const { id } = await params;
@@ -117,8 +114,6 @@ export default async function AccountantReportDetailPage({
     if (!ObjectId.isValid(id)) {
         notFound();
     }
-
-    await client.connect();
 
     const report = await db.collection("dailyReports").findOne({
         _id: new ObjectId(id),
@@ -128,209 +123,179 @@ export default async function AccountantReportDetailPage({
         notFound();
     }
 
-    const isSubmitted = report.status === "SUBMITTED";
+    const status = String(report.status);
+    const branchName = String(report.branchId).replace("_", " ");
+
+    const creditSales = (report.creditSales ?? []) as ReportEntry[];
+    const salesReturns = (report.salesReturns ?? []) as ReportEntry[];
+    const commissions = (report.salesCommissions ?? []) as ReportEntry[];
+    const otherReceipts = (report.otherReceipts ?? []) as ReportEntry[];
+    const officeExpenses = (report.officeExpenses ?? []) as ReportEntry[];
+    const supplierPayments = (report.supplierPayments ?? []) as ReportEntry[];
+    const physicalCashCount = (report.physicalCashCount ?? []) as ReportEntry[];
 
     return (
-        <div className="space-y-6">
-            <Link
-                href="/accountant/reports"
-                className="inline-flex items-center gap-2 text-sm font-medium text-slate-500 transition hover:text-slate-900"
-            >
-                <ArrowLeft size={16} />
-                Back to branch reports
-            </Link>
+        <div className="space-y-7">
+            <div>
+                <Link
+                    href="/accountant/reports"
+                    className="inline-flex items-center gap-2 text-sm font-medium text-slate-500 transition hover:text-slate-900"
+                >
+                    <ArrowLeft className="h-4 w-4" />
+                    Back to branch reports
+                </Link>
 
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                <div>
-                    <p className="text-sm font-medium text-slate-500">
-                        {report.businessDate}
-                    </p>
-                    <h1 className="mt-1 text-2xl font-semibold text-slate-900">
-                        {String(report.branchId).replace("_", " ")} report
-                    </h1>
-                    <p className="mt-2 text-sm text-slate-500">
-                        Submitted{" "}
-                        {report.submittedAt
-                            ? new Date(report.submittedAt).toLocaleString(
-                                "en-AE",
-                                { timeZone: "Asia/Dubai" },
-                            )
-                            : "—"}
-                    </p>
+                <div className="mt-5 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                    <div>
+                        <p className="text-sm font-medium text-emerald-700">
+                            Daily financial report
+                        </p>
+                        <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-900">
+                            {branchName}
+                        </h1>
+
+                        <div className="mt-3 flex flex-wrap items-center gap-4 text-sm text-slate-500">
+                            <span className="inline-flex items-center gap-1.5">
+                                <CalendarDays className="h-4 w-4" />
+                                {String(report.businessDate)}
+                            </span>
+                            <span className="inline-flex items-center gap-1.5">
+                                <FileText className="h-4 w-4" />
+                                Daily report
+                            </span>
+                        </div>
+                    </div>
+
+                    <span
+                        className={`w-fit rounded-full px-3 py-1.5 text-xs font-semibold ${STATUS_STYLES[status] ??
+                            "bg-slate-100 text-slate-600"
+                            }`}
+                    >
+                        {status}
+                    </span>
                 </div>
-
-                <span className="w-fit rounded-full bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700">
-                    {report.status}
-                </span>
             </div>
 
-            {report.status === "RETURNED" && report.correctionReason && (
-                <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
-                    <p className="text-sm font-semibold text-amber-900">
-                        Returned for correction
-                    </p>
-                    <p className="mt-1 text-sm text-amber-800">
-                        {report.correctionReason}
-                    </p>
+            <section className="rounded-xl border border-slate-200 bg-white p-5">
+                <div className="flex items-center gap-2">
+                    <Wallet className="h-5 w-5 text-emerald-700" />
+                    <h2 className="font-semibold text-slate-900">
+                        Sales and cash summary
+                    </h2>
                 </div>
-            )}
 
-            <DetailCard title="Sales summary">
-                <AmountRow label="Gross sales" value={report.grossSales} />
-            </DetailCard>
-
-            <EntryList
-                title="Credit sales"
-                entries={report.creditSales ?? []}
-                fields={[
-                    { key: "customerName", label: "Customer" },
-                    { key: "invoiceNumber", label: "Invoice number" },
-                    { key: "amount", label: "Amount", amount: true },
-                ]}
-            />
-
-            <EntryList
-                title="Sales returns"
-                entries={report.salesReturns ?? []}
-                fields={[
-                    { key: "customerName", label: "Customer" },
-                    {
-                        key: "originalInvoiceNumber",
-                        label: "Original invoice",
-                    },
-                    { key: "type", label: "Type" },
-                    { key: "amount", label: "Amount", amount: true },
-                ]}
-            />
-
-            <EntryList
-                title="Sales commissions"
-                entries={report.salesCommissions ?? []}
-                fields={[
-                    { key: "description", label: "Description / party" },
-                    { key: "amount", label: "Amount", amount: true },
-                ]}
-            />
-
-            <EntryList
-                title="Other receipts"
-                entries={report.otherReceipts ?? []}
-                fields={[
-                    { key: "description", label: "Description" },
-                    { key: "receivedFrom", label: "Received from" },
-                    { key: "reference", label: "Reference" },
-                    { key: "amount", label: "Amount", amount: true },
-                ]}
-            />
-
-            <EntryList
-                title="Office transfers & expenses"
-                entries={report.officeExpenses ?? []}
-                fields={[
-                    { key: "description", label: "Description" },
-                    { key: "paidTo", label: "Paid to" },
-                    { key: "reference", label: "Reference" },
-                    { key: "amount", label: "Amount", amount: true },
-                ]}
-            />
-
-            <EntryList
-                title="Supplier payments"
-                entries={report.supplierPayments ?? []}
-                fields={[
-                    { key: "description", label: "Description" },
-                    { key: "paidTo", label: "Paid to" },
-                    { key: "reference", label: "Reference" },
-                    { key: "amount", label: "Amount", amount: true },
-                ]}
-            />
-
-            <DetailCard title="Cash reconciliation">
-                <AmountRow
-                    label="Opening cash"
-                    value={report.openingCash}
-                />
-                <AmountRow
-                    label="Card / POS sales"
-                    value={report.cardPosSales}
-                />
-            </DetailCard>
-
-            <DetailCard title="Physical cash count">
-                {(report.physicalCashCount ?? []).length === 0 ? (
-                    <p className="text-sm text-slate-400">
-                        No denomination entries.
-                    </p>
-                ) : (
-                    <div className="overflow-x-auto">
-                        <table className="w-full text-left text-sm">
-                            <thead>
-                                <tr className="border-b border-slate-100 text-xs text-slate-500">
-                                    <th className="pb-3 font-medium">
-                                        Denomination
-                                    </th>
-                                    <th className="pb-3 font-medium">Count</th>
-                                    <th className="pb-3 text-right font-medium">
-                                        Value
-                                    </th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {report.physicalCashCount.map(
-                                    (
-                                        item: {
-                                            denomination: number;
-                                            count: number;
-                                            value: number;
-                                        },
-                                        index: number,
-                                    ) => (
-                                        <tr
-                                            key={index}
-                                            className="border-b border-slate-100 last:border-0"
-                                        >
-                                            <td className="py-3">
-                                                {formatAED(item.denomination)}
-                                            </td>
-                                            <td className="py-3">
-                                                {item.count}
-                                            </td>
-                                            <td className="py-3 text-right font-medium">
-                                                {formatAED(item.value)}
-                                            </td>
-                                        </tr>
-                                    ),
-                                )}
-                            </tbody>
-                        </table>
+                <div className="mt-5 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                    <div>
+                        <p className="text-sm text-slate-500">Gross sales</p>
+                        <p className="mt-1 text-xl font-semibold text-slate-900">
+                            {formatAmount(Number(report.grossSales ?? 0))}
+                        </p>
                     </div>
-                )}
 
-                <div className="mt-4 border-t border-slate-200 pt-4">
-                    <AmountRow
-                        label="Actual cash counted"
-                        value={report.actualCashCounted}
-                    />
+                    <div>
+                        <p className="text-sm text-slate-500">Opening cash</p>
+                        <p className="mt-1 text-xl font-semibold text-slate-900">
+                            {formatAmount(Number(report.openingCash ?? 0))}
+                        </p>
+                    </div>
+
+                    <div>
+                        <p className="text-sm text-slate-500">Card / POS sales</p>
+                        <p className="mt-1 text-xl font-semibold text-slate-900">
+                            {formatAmount(Number(report.cardPosSales ?? 0))}
+                        </p>
+                    </div>
+
+                    <div>
+                        <p className="text-sm text-slate-500">
+                            Physical cash counted
+                        </p>
+                        <p className="mt-1 text-xl font-semibold text-slate-900">
+                            {formatAmount(Number(report.actualCashCounted ?? 0))}
+                        </p>
+                    </div>
                 </div>
-            </DetailCard>
+            </section>
 
-            {isSubmitted && (
-                <ReviewActions reportId={id} />
+            <div className="space-y-4">
+                <DetailSection
+                    title="Credit sales"
+                    entries={creditSales}
+                    fields={["customerName", "invoiceNumber", "amount"]}
+                />
+
+                <DetailSection
+                    title="Sales returns"
+                    entries={salesReturns}
+                    fields={[
+                        "customerName",
+                        "originalInvoiceNumber",
+                        "amount",
+                        "type",
+                    ]}
+                />
+
+                <DetailSection
+                    title="Sales commissions"
+                    entries={commissions}
+                    fields={["description", "amount"]}
+                />
+
+                <DetailSection
+                    title="Other receipts"
+                    entries={otherReceipts}
+                    fields={[
+                        "description",
+                        "receivedFrom",
+                        "amount",
+                        "reference",
+                    ]}
+                />
+
+                <DetailSection
+                    title="Office transfers and expenses"
+                    entries={officeExpenses}
+                    fields={[
+                        "description",
+                        "paidTo",
+                        "amount",
+                        "reference",
+                    ]}
+                />
+
+                <DetailSection
+                    title="Supplier payments"
+                    entries={supplierPayments}
+                    fields={[
+                        "description",
+                        "paidTo",
+                        "amount",
+                        "reference",
+                    ]}
+                />
+
+                <DetailSection
+                    title="Physical cash count"
+                    entries={physicalCashCount}
+                    fields={["denomination", "count", "value"]}
+                />
+            </div>
+
+            {status === "RETURNED" && report.correctionReason && (
+                <section className="rounded-xl border border-rose-200 bg-rose-50 p-5">
+                    <h2 className="font-semibold text-rose-800">
+                        Correction reason
+                    </h2>
+                    <p className="mt-2 whitespace-pre-wrap text-sm text-rose-700">
+                        {String(report.correctionReason)}
+                    </p>
+                </section>
             )}
 
-            {report.status === "APPROVED" && (
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">
-                    This report has been approved. No further review action is
-                    available.
-                </div>
-            )}
-
-            {report.status === "RETURNED" && (
-                <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
-                    Waiting for the shopkeeper to correct and resubmit this
-                    report.
-                </div>
-            )}
+            <ReportReviewActions
+                reportId={report._id.toString()}
+                status={status}
+            />
         </div>
     );
 }
