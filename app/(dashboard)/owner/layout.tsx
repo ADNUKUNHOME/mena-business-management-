@@ -1,12 +1,12 @@
-
 import { requireRole } from "@/lib/auth/guards";
+import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 
 export default async function OwnerLayout({
     children,
 }: {
     children: React.ReactNode;
 }) {
-    await requireRole(["OWNER"]);
+    const user = await requireRole(["OWNER"]);
 
-    return <>{children}</>;
+    return <DashboardShell user={user}>{children}</DashboardShell>;
 }
